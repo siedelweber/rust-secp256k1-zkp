@@ -545,7 +545,6 @@ mod tests {
     }
 
     fn compact_sig_from_str(input: &str) -> Signature {
-        // Upstream should fix `Signature::from_compact` to take an array.
-        Signature::from_compact(&hex::decode_to_array::<64>(input).unwrap()).unwrap()
+        Signature::from_compact(hex::decode_to_array::<64>(input).unwrap()).unwrap()
     }
 }
