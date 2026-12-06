@@ -62,6 +62,11 @@ pub struct PublicKey([c_uchar; 64]);
 impl_array_newtype!(PublicKey, c_uchar, 64);
 impl_raw_debug!(PublicKey);
 
+/// Library-internal representation of an x-only public key.
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct XOnlyPublicKey([c_uchar; 64]);
+
 impl PublicKey {
     /// Creates an "uninitialized" FFI public key which is zeroed out
     ///

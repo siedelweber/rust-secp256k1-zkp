@@ -4,7 +4,7 @@ use core::{
     fmt,
     hash::{self, Hash},
 };
-use {types::size_t, Context, PublicKey, Signature};
+use {types::size_t, Context, PublicKey, Signature, XOnlyPublicKey};
 
 /// Rangeproof maximum length
 pub const RANGEPROOF_MAX_LENGTH: size_t = 5134;
@@ -286,6 +286,13 @@ extern "C" {
         output: *mut PublicKey,
         bytes: *const c_uchar,
     ) -> c_int;
+
+    #[cfg_attr(
+        not(rust_secp_zkp_no_symbol_renaming),
+        link_name = "rustsecp256k1zkp_v0_11_0_generator_h_xonly"
+    )]
+    /// Writes the fixed alternative generator H as an x-only public key.
+    pub fn secp256k1_generator_h_xonly(output: *mut XOnlyPublicKey);
 
     #[cfg_attr(
         not(rust_secp_zkp_no_symbol_renaming),

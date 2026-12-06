@@ -1,7 +1,7 @@
 use crate::ffi::{self, CPtr};
 #[cfg(feature = "rand")]
 use crate::rand::Rng;
-use crate::{constants, Tag};
+use crate::{constants, Tag, XOnlyPublicKey};
 use core::{fmt, str};
 
 /// Represents a blinding factor/Tweak on secp256k1 curve
@@ -186,6 +186,28 @@ impl Generator {
     /// Number of bytes that a [`Generator`] serializes to.
     pub const SERIALIZED_SIZE: usize = 33;
 
+    /// Returns the x-only public key of the fixed alternative generator H.
+    ///
+    /// H is the even-y lift of the SHA-256 digest of the 65-byte uncompressed
+    /// encoding of secp256k1's standard generator G. Its x coordinate is
+    /// `50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0`.
+    pub fn h_xonly() -> XOnlyPublicKey {
+        let mut key = core::mem::MaybeUninit::<ffi::XOnlyPublicKey>::uninit();
+        // SAFETY: the C function always initializes the output with the fixed H.
+        // The transmute relies on secp256k1-sys storing an x-only key exactly as
+        // secp256k1-zkp does: both vendored libraries save it through
+        // `pubkey_save` as the 64-byte `ge_storage` of the point, the layout the
+        // full-key conversions in `ffi_convert` already rely on. `transmute`
+        // checks only that the two FFI types have the same size.
+        unsafe {
+            ffi::secp256k1_generator_h_xonly(key.as_mut_ptr());
+            let key = core::mem::transmute::<ffi::XOnlyPublicKey, secp256k1::ffi::XOnlyPublicKey>(
+                key.assume_init(),
+            );
+            XOnlyPublicKey::from(key)
+        }
+    }
+
     /// Converts a [`Generator`] to a byte array.
     pub fn to_byte_array(&self) -> [u8; Self::SERIALIZED_SIZE] {
         let mut output = [0u8; Self::SERIALIZED_SIZE];
@@ -340,5 +362,45 @@ impl<'de> ::serde::Deserialize<'de> for Tweak {
 
 #[cfg(test)]
 mod tests {
-    // TODO: Test prefix of serialization
+    use super::*;
+    use secp256k1::ffi::CPtr as _;
+
+    #[test]
+    fn fixed_h_xonly_matches_generator_table() {
+        const X: [u8; 32] = [
+            0x50, 0x92, 0x9b, 0x74, 0xc1, 0xa0, 0x49, 0x54, 0xb7, 0x8b, 0x4b, 0x60, 0x35, 0xe9,
+            0x7a, 0x5e, 0x07, 0x8a, 0x5a, 0x0f, 0x28, 0xec, 0x96, 0xd5, 0x47, 0xbf, 0xee, 0x9a,
+            0xce, 0x80, 0x3a, 0xc0,
+        ];
+        const Y: [u8; 32] = [
+            0x31, 0xd3, 0xc6, 0x86, 0x39, 0x73, 0x92, 0x6e, 0x04, 0x9e, 0x63, 0x7c, 0xb1, 0xb5,
+            0xf4, 0x0a, 0x36, 0xda, 0xc2, 0x8a, 0xf1, 0x76, 0x69, 0x68, 0xc3, 0x0c, 0x23, 0x13,
+            0xf3, 0xa3, 0x89, 0x04,
+        ];
+
+        let h = Generator::h_xonly();
+        assert_eq!(h.to_byte_array(), X);
+        assert_eq!(h, XOnlyPublicKey::from_byte_array(X).unwrap());
+
+        // Inspect the full point stored in the returned key with secp256k1's FFI.
+        // SAFETY: the returned x-only key is a valid point stored in the same
+        // 64-byte layout as a full key in secp256k1's C library.
+        let mut full = [0u8; 65];
+        let mut len = full.len();
+        let serialized = unsafe {
+            secp256k1::ffi::secp256k1_ec_pubkey_serialize(
+                secp256k1::ffi::secp256k1_context_static,
+                full.as_mut_ptr(),
+                &mut len,
+                h.as_c_ptr() as *const secp256k1::ffi::PublicKey,
+                secp256k1::ffi::SECP256K1_SER_UNCOMPRESSED,
+            )
+        };
+        assert_eq!(serialized, 1);
+        assert_eq!(len, 65);
+        assert_eq!(full[0], 4);
+        assert_eq!(&full[1..33], &X);
+        assert_eq!(&full[33..], &Y);
+        assert_eq!(full[64] & 1, 0);
+    }
 }

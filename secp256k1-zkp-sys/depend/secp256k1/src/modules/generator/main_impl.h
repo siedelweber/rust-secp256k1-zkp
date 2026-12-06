@@ -48,6 +48,12 @@ static void rustsecp256k1zkp_v0_11_0_generator_load(rustsecp256k1zkp_v0_11_0_ge*
     (void) succeed;
 }
 
+void rustsecp256k1zkp_v0_11_0_generator_h_xonly(rustsecp256k1zkp_v0_11_0_xonly_pubkey *pubkey) {
+    rustsecp256k1zkp_v0_11_0_ge ge;
+    rustsecp256k1zkp_v0_11_0_generator_load(&ge, &rustsecp256k1zkp_v0_11_0_generator_h_internal);
+    rustsecp256k1zkp_v0_11_0_pubkey_save((rustsecp256k1zkp_v0_11_0_pubkey *) pubkey, &ge);
+}
+
 static void rustsecp256k1zkp_v0_11_0_generator_save(rustsecp256k1zkp_v0_11_0_generator *gen, rustsecp256k1zkp_v0_11_0_ge* ge) {
     VERIFY_CHECK(!rustsecp256k1zkp_v0_11_0_ge_is_infinity(ge));
     rustsecp256k1zkp_v0_11_0_fe_normalize_var(&ge->x);

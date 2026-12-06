@@ -2,6 +2,7 @@
 # define SECP256K1_GENERATOR_H
 
 #include "secp256k1.h"
+#include "secp256k1_extrakeys.h"
 
 # ifdef __cplusplus
 extern "C" {
@@ -25,6 +26,15 @@ typedef struct rustsecp256k1zkp_v0_11_0_generator {
  * Static constant generator 'h' maintained for historical reasons.
  */
 SECP256K1_API const rustsecp256k1zkp_v0_11_0_generator *rustsecp256k1zkp_v0_11_0_generator_h;
+
+/** Load the fixed alternative generator h as an x-only public key.
+ *
+ *  This always writes the even-y point from the fixed generator table.
+ *  Out: pubkey: pointer to the output x-only public key.
+ */
+SECP256K1_API void rustsecp256k1zkp_v0_11_0_generator_h_xonly(
+    rustsecp256k1zkp_v0_11_0_xonly_pubkey *pubkey
+) SECP256K1_ARG_NONNULL(1);
 
 /** Parse a 33-byte generator byte sequence into a generator object.
  *

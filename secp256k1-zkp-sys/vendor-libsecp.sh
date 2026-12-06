@@ -100,6 +100,8 @@ patch "$DIR/src/util.h" "./util.h.patch"
 patch "$DIR/src/scratch_impl.h" "./scratch_impl.h.patch"
 patch "$DIR/src/modules/surjection/surjection_impl.h" "./surjection_impl.h.patch"
 patch "$DIR/src/modules/surjection/main_impl.h" "./surjection_main_impl.h.patch"
+patch "$DIR/include/secp256k1_generator.h" "./generator.h.patch"
+patch "$DIR/src/modules/generator/main_impl.h" "./generator_main_impl.h.patch"
 # patch leaves .orig files around which we don't need or want
 rm "$DIR/include/secp256k1.h.orig" || true
 rm "$DIR/src/secp256k1.c.orig" || true

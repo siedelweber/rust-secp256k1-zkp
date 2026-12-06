@@ -1,0 +1,16 @@
+diff --git a/secp256k1-zkp-sys/depend/secp256k1/src/modules/generator/main_impl.h b/secp256k1-zkp-sys/depend/secp256k1/src/modules/generator/main_impl.h
+--- a/secp256k1-zkp-sys/depend/secp256k1/src/modules/generator/main_impl.h
++++ b/secp256k1-zkp-sys/depend/secp256k1/src/modules/generator/main_impl.h
+@@ -48,6 +48,12 @@ static void secp256k1_generator_load(secp256k1_ge* ge, const secp256k1_generator* gen) {
+     (void) succeed;
+ }
+ 
++void secp256k1_generator_h_xonly(secp256k1_xonly_pubkey *pubkey) {
++    secp256k1_ge ge;
++    secp256k1_generator_load(&ge, &secp256k1_generator_h_internal);
++    secp256k1_pubkey_save((secp256k1_pubkey *) pubkey, &ge);
++}
++
+ static void secp256k1_generator_save(secp256k1_generator *gen, secp256k1_ge* ge) {
+     VERIFY_CHECK(!secp256k1_ge_is_infinity(ge));
+     secp256k1_fe_normalize_var(&ge->x);
