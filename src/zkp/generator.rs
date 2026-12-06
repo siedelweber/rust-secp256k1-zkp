@@ -366,6 +366,7 @@ mod tests {
     use secp256k1::ffi::CPtr as _;
 
     #[test]
+    #[cfg(not(secp256k1_fuzz))]
     fn fixed_h_xonly_matches_generator_table() {
         const X: [u8; 32] = [
             0x50, 0x92, 0x9b, 0x74, 0xc1, 0xa0, 0x49, 0x54, 0xb7, 0x8b, 0x4b, 0x60, 0x35, 0xe9,
