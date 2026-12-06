@@ -8,7 +8,9 @@ mod tag;
 mod whitelist;
 
 pub use self::ecdsa_adaptor::EcdsaAdaptorSignature;
-pub use self::generator::{Generator, Tweak, TweakError, TweakOutOfBoundsError, ZERO_TWEAK};
+pub use self::generator::{
+    Generator, SecretTweak, Tweak, TweakError, TweakOutOfBoundsError, ZERO_TWEAK,
+};
 pub use self::pedersen::{compute_adaptive_blinding_factor, verify_commitments_sum_to_equal};
 pub use self::pedersen::{CommitmentSecrets, PedersenCommitment};
 #[cfg(feature = "alloc")]

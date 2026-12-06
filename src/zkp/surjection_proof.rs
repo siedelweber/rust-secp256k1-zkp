@@ -15,7 +15,7 @@ pub struct SurjectionProof {
 mod with_rand {
     use super::{ffi, Error, Generator, Secp256k1, SurjectionProof};
     use crate::rand::Rng;
-    use crate::{Signing, Tag, Tweak};
+    use crate::{SecretTweak, Signing, Tag};
     use ffi::CPtr;
 
     impl SurjectionProof {
@@ -27,8 +27,8 @@ mod with_rand {
             secp: &Secp256k1<C>,
             rng: &mut R,
             codomain_tag: Tag,
-            codomain_blinding_factor: Tweak,
-            domain: &[(Generator, Tag, Tweak)],
+            codomain_blinding_factor: &SecretTweak,
+            domain: &[(Generator, Tag, SecretTweak)],
         ) -> Result<SurjectionProof, Error> {
             if domain.len() > ffi::SURJECTIONPROOF_MAX_N_INPUTS {
                 return Err(Error::CannotProveSurjection);
@@ -44,12 +44,10 @@ mod with_rand {
 
             let mut domain_blinded_tags = Vec::with_capacity(domain.len());
             let mut domain_tags = Vec::with_capacity(domain.len());
-            let mut domain_blinding_factors = Vec::with_capacity(domain.len());
 
-            for (blinded_tag, tag, bf) in domain {
+            for (blinded_tag, tag, _) in domain {
                 domain_blinded_tags.push(*blinded_tag.as_inner());
                 domain_tags.push(*tag.as_inner());
-                domain_blinding_factors.push(*bf);
             }
 
             let ret = unsafe {
@@ -248,7 +246,7 @@ impl<'de> ::serde::Deserialize<'de> for SurjectionProof {
 mod tests {
     use super::*;
     use crate::rand::rng;
-    use crate::{Tag, Tweak, SECP256K1};
+    use crate::{SecretTweak, Tag, SECP256K1};
 
     #[test]
     fn test_create_and_verify_surjection_proof() {
@@ -265,7 +263,7 @@ mod tests {
             SECP256K1,
             &mut rng(),
             codomain_tag_1,
-            codomain_bf_1,
+            &codomain_bf_1,
             &[
                 (domain_blinded_tag_1, domain_tag_1, domain_bf_1),
                 (domain_blinded_tag_2, domain_tag_2, domain_bf_2),
@@ -295,7 +293,7 @@ mod tests {
             SECP256K1,
             &mut rng(),
             codomain_tag_1,
-            codomain_bf_1,
+            &codomain_bf_1,
             &[(domain_blinded_tag_1, domain_tag_1, domain_bf_1)],
         )
         .unwrap();
@@ -328,18 +326,18 @@ mod tests {
         // too many inputs
         assert_eq!(
             Err(Error::CannotProveSurjection),
-            SurjectionProof::new(SECP256K1, &mut rng(), codomain_tag, codomain_bf, &domain),
+            SurjectionProof::new(SECP256K1, &mut rng(), codomain_tag, &codomain_bf, &domain),
         );
 
         // maximum number of inputs
         let domain = &domain[..256];
-        let proof =
-            SurjectionProof::new(SECP256K1, &mut rng(), codomain_tag, codomain_bf, domain).unwrap();
+        let proof = SurjectionProof::new(SECP256K1, &mut rng(), codomain_tag, &codomain_bf, domain)
+            .unwrap();
         let domain_blinded_tags: Vec<_> = domain.iter().map(|d| d.0).collect();
         assert!(proof.verify(SECP256K1, codomain_blinded_tag, &domain_blinded_tags));
     }
 
-    fn random_blinded_tag() -> (Tag, Generator, Tweak) {
+    fn random_blinded_tag() -> (Tag, Generator, SecretTweak) {
         let tag = Tag::random();
 
         let (blinded_tag, bf) = blind_tag(tag);
@@ -347,9 +345,9 @@ mod tests {
         (tag, blinded_tag, bf)
     }
 
-    fn blind_tag(tag: Tag) -> (Generator, Tweak) {
-        let bf = Tweak::new(&mut rng());
-        let blinded_tag = Generator::new_blinded(tag, bf);
+    fn blind_tag(tag: Tag) -> (Generator, SecretTweak) {
+        let bf = SecretTweak::new(&mut rng());
+        let blinded_tag = Generator::new_blinded(tag, &bf);
 
         (blinded_tag, bf)
     }

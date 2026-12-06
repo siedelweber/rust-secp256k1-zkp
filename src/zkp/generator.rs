@@ -12,6 +12,95 @@ use core::{fmt, str};
 pub struct Tweak([u8; constants::SECRET_KEY_SIZE]);
 secp256k1_zkp_sys::impl_array_newtype!(Tweak, u8, constants::SECRET_KEY_SIZE);
 
+/// An owned blinding factor. Zero is valid, but values above the curve order are not.
+#[derive(Clone)]
+pub struct SecretTweak([u8; constants::SECRET_KEY_SIZE]);
+
+impl SecretTweak {
+    pub(crate) fn zero() -> Self {
+        Self([0u8; constants::SECRET_KEY_SIZE])
+    }
+
+    /// Generates a random blinding factor.
+    #[cfg(feature = "rand")]
+    pub fn new<R: Rng + ?Sized>(rng: &mut R) -> Self {
+        let mut bytes = [0u8; constants::SECRET_KEY_SIZE];
+        loop {
+            rng.fill_bytes(&mut bytes);
+            let result = Self::from_secret_bytes(bytes);
+            secp256k1_zkp_sys::non_secure_erase_impl(&mut bytes, [0u8; constants::SECRET_KEY_SIZE]);
+            if let Ok(tweak) = result {
+                return tweak;
+            }
+        }
+    }
+
+    /// Constructs an owned blinding factor from secret bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the bytes exceed the curve order. Zero is valid.
+    pub fn from_secret_bytes(mut bytes: [u8; 32]) -> Result<Self, TweakOutOfBoundsError> {
+        let valid = unsafe {
+            ffi::secp256k1_ec_seckey_verify(ffi::secp256k1_context_static, bytes.as_ptr()) != 0
+        } || bytes.iter().all(|byte| *byte == 0);
+        if valid {
+            Ok(Self(bytes))
+        } else {
+            secp256k1_zkp_sys::non_secure_erase_impl(&mut bytes, [0u8; 32]);
+            Err(TweakOutOfBoundsError)
+        }
+    }
+
+    /// Explicitly exports the blinding factor as secret bytes.
+    pub fn to_secret_bytes(&self) -> [u8; 32] {
+        self.0
+    }
+
+    pub(crate) fn as_secret_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    fn non_secure_erase(&mut self) {
+        secp256k1_zkp_sys::non_secure_erase_impl(&mut self.0, [0u8; 32]);
+    }
+}
+
+impl Drop for SecretTweak {
+    fn drop(&mut self) {
+        self.non_secure_erase();
+    }
+}
+
+impl fmt::Debug for SecretTweak {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("SecretTweak(<redacted>)")
+    }
+}
+
+impl ffi::CPtr for SecretTweak {
+    type Target = u8;
+
+    fn as_c_ptr(&self) -> *const u8 {
+        self.0.as_ptr()
+    }
+
+    fn as_mut_c_ptr(&mut self) -> *mut u8 {
+        self.0.as_mut_ptr()
+    }
+}
+
+impl str::FromStr for SecretTweak {
+    type Err = TweakError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let mut bytes = hex::decode_to_array(s).map_err(TweakError::Hex)?;
+        let result = Self::from_secret_bytes(bytes).map_err(TweakError::OutOfBounds);
+        secp256k1_zkp_sys::non_secure_erase_impl(&mut bytes, [0u8; 32]);
+        result
+    }
+}
+
 /// Attempted to construct a tweak but the underlying byte array represented an out-of-range
 /// value.
 #[derive(PartialEq, Eq, Clone, Debug)]
@@ -250,7 +339,7 @@ impl Generator {
 
     /// Creates a new [`Generator`] by blinding a [`Tag`] using the given blinding factor.
     /// Use [`Generator::new_unblinded`] for creating a [`Generator`] with zero blinding factor
-    pub fn new_blinded(tag: Tag, blinding_factor: Tweak) -> Self {
+    pub fn new_blinded(tag: Tag, blinding_factor: &SecretTweak) -> Self {
         let mut generator = unsafe { ffi::PublicKey::new() };
 
         let ret = crate::context::with_raw_global_context(
@@ -262,7 +351,7 @@ impl Generator {
                     blinding_factor.as_c_ptr(),
                 )
             },
-            Some(blinding_factor.as_byte_array()),
+            Some(blinding_factor.as_secret_bytes()),
         );
         assert_eq!(ret, 1);
 
@@ -270,9 +359,9 @@ impl Generator {
     }
 
     /// Creates a new unblinded [`Generator`] by from [`Tag`]
-    /// Same as using zero [`Tweak`] with [`Generator::new_blinded`]
+    /// Same as using a zero blinding factor with [`Generator::new_blinded`]
     pub fn new_unblinded(tag: Tag) -> Self {
-        Generator::new_blinded(tag, ZERO_TWEAK)
+        Generator::new_blinded(tag, &SecretTweak::zero())
     }
 
     /// Extracts the internal representation of this generator.
@@ -360,10 +449,102 @@ impl<'de> ::serde::Deserialize<'de> for Tweak {
     }
 }
 
+#[cfg(feature = "serde")]
+impl ::serde::Serialize for SecretTweak {
+    fn serialize<S: ::serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use ::serde::ser::SerializeTuple;
+
+        if s.is_human_readable() {
+            crate::serde_util::serialize_hex_32(self.as_secret_bytes(), s)
+        } else {
+            let mut tuple = s.serialize_tuple(32)?;
+            for byte in self.as_secret_bytes() {
+                tuple.serialize_element(byte)?;
+            }
+            tuple.end()
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> ::serde::Deserialize<'de> for SecretTweak {
+    fn deserialize<D: ::serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        if d.is_human_readable() {
+            d.deserialize_str(crate::serde_util::FromStrVisitor::new(
+                "a hex string representing a 32-byte secret tweak",
+            ))
+        } else {
+            d.deserialize_tuple(
+                32,
+                crate::serde_util::Tuple32Visitor::new(
+                    "a 32-byte secret tweak",
+                    SecretTweak::from_secret_bytes,
+                ),
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use secp256k1::ffi::CPtr as _;
+
+    #[allow(drop_bounds)]
+    fn requires_drop<T: Drop>() {
+        // A type with Drop cannot implement Copy (E0184).
+    }
+
+    #[test]
+    fn secret_tweak_owns_and_erases_its_bytes() {
+        requires_drop::<SecretTweak>();
+        requires_drop::<crate::CommitmentSecrets>();
+
+        let mut tweak = SecretTweak::from_secret_bytes([7u8; 32]).unwrap();
+        tweak.non_secure_erase();
+        assert_eq!(tweak.to_secret_bytes(), [0u8; 32]);
+    }
+
+    #[test]
+    fn secret_tweak_boundaries_and_diagnostics() {
+        let zero = SecretTweak::from_secret_bytes([0u8; 32]).unwrap();
+        let one = SecretTweak::from_secret_bytes([1u8; 32]).unwrap();
+        assert_eq!(zero.to_secret_bytes(), [0u8; 32]);
+        assert!(SecretTweak::from_secret_bytes([0xffu8; 32]).is_err());
+        assert_eq!(format!("{:?}", zero), format!("{:?}", one));
+        assert_eq!(format!("{:?}", zero), "SecretTweak(<redacted>)");
+
+        let parsed: SecretTweak =
+            "0101010101010101010101010101010101010101010101010101010101010101"
+                .parse()
+                .unwrap();
+        assert_eq!(parsed.to_secret_bytes(), [1u8; 32]);
+        assert!(
+            "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+                .parse::<SecretTweak>()
+                .is_err()
+        );
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn secret_tweak_serde_explicit_exports() {
+        use serde_test::{assert_ser_tokens, Configure, Token};
+
+        let tweak = SecretTweak::from_secret_bytes([1u8; 32]).unwrap();
+        assert_ser_tokens(
+            &tweak.clone().readable(),
+            &[Token::Str(
+                "0101010101010101010101010101010101010101010101010101010101010101",
+            )],
+        );
+
+        let mut tokens = Vec::with_capacity(34);
+        tokens.push(Token::Tuple { len: 32 });
+        tokens.extend((0..32).map(|_| Token::U8(1)));
+        tokens.push(Token::TupleEnd);
+        assert_ser_tokens(&tweak.compact(), &tokens);
+    }
 
     #[test]
     #[cfg(not(secp256k1_fuzz))]

@@ -1,7 +1,7 @@
 use ffi::CPtr;
 
 use crate::ffi;
-use crate::{Generator, Tweak, ZERO_TWEAK};
+use crate::{Generator, SecretTweak};
 use core::{fmt, str};
 
 /// An error related to [`PedersenCommitment`].
@@ -83,7 +83,11 @@ impl PedersenCommitment {
     ///
     /// Errors if the commitment would be the point at infinity, e.g. if both `value` and
     /// `blinding_factor` are zero.
-    pub fn new(value: u64, blinding_factor: Tweak, generator: Generator) -> Result<Self, Error> {
+    pub fn new(
+        value: u64,
+        blinding_factor: &SecretTweak,
+        generator: Generator,
+    ) -> Result<Self, Error> {
         let mut commitment = ffi::PedersenCommitment::default();
 
         let ret = crate::context::with_raw_global_context(
@@ -96,7 +100,7 @@ impl PedersenCommitment {
                     generator.as_inner(),
                 )
             },
-            Some(blinding_factor.as_byte_array()),
+            Some(blinding_factor.as_secret_bytes()),
         );
         if ret != 1 {
             return Err(Error::InvalidCommitment);
@@ -112,7 +116,7 @@ impl PedersenCommitment {
     ///
     /// Errors if `value` is zero, since the commitment would be the point at infinity.
     pub fn new_unblinded(value: u64, generator: Generator) -> Result<Self, Error> {
-        PedersenCommitment::new(value, ZERO_TWEAK, generator)
+        PedersenCommitment::new(value, &SecretTweak::zero(), generator)
     }
 
     pub(crate) fn as_inner(&self) -> &ffi::PedersenCommitment {
@@ -127,19 +131,35 @@ impl PedersenCommitment {
 /// - `T` being a public key generated from a [`crate::Tag`]
 /// - `r` = `generator_blinding_factor`
 /// - `r'` = `value_blinding_factor`
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone)]
 pub struct CommitmentSecrets {
     /// The value that is committed to.
     pub value: u64,
     /// The blinding factor used when committing to the value.
-    pub value_blinding_factor: Tweak,
+    pub value_blinding_factor: SecretTweak,
     /// The blinding factor used when producing the [`Generator`] that is necessary to commit to the value.
-    pub generator_blinding_factor: Tweak,
+    pub generator_blinding_factor: SecretTweak,
+}
+
+impl fmt::Debug for CommitmentSecrets {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("CommitmentSecrets(<redacted>)")
+    }
+}
+
+impl Drop for CommitmentSecrets {
+    fn drop(&mut self) {
+        // Both owned factors erase themselves when their fields drop.
+    }
 }
 
 impl CommitmentSecrets {
     /// Constructor.
-    pub fn new(value: u64, value_blinding_factor: Tweak, generator_blinding_factor: Tweak) -> Self {
+    pub fn new(
+        value: u64,
+        value_blinding_factor: SecretTweak,
+        generator_blinding_factor: SecretTweak,
+    ) -> Self {
         CommitmentSecrets {
             value,
             value_blinding_factor,
@@ -151,11 +171,11 @@ impl CommitmentSecrets {
 /// Compute a blinding factor such that the sum of all blinding factors in both sets is equal.
 pub fn compute_adaptive_blinding_factor(
     value: u64,
-    generator_blinding_factor: Tweak,
+    generator_blinding_factor: &SecretTweak,
     set_a: &[CommitmentSecrets],
     set_b: &[CommitmentSecrets],
-) -> Tweak {
-    let value_blinding_factor_placeholder = ZERO_TWEAK; // this placeholder will be filled with the generated blinding factor
+) -> SecretTweak {
+    let value_blinding_factor_placeholder = SecretTweak::zero(); // filled by the native function
 
     let (mut values, mut secrets) = set_a
         .iter()
@@ -163,12 +183,18 @@ pub fn compute_adaptive_blinding_factor(
         .map(|c| {
             (
                 c.value,
-                (c.value_blinding_factor, c.generator_blinding_factor),
+                (
+                    c.value_blinding_factor.clone(),
+                    c.generator_blinding_factor.clone(),
+                ),
             )
         })
         .unzip::<_, _, Vec<_>, Vec<_>>();
     values.push(value);
-    secrets.push((value_blinding_factor_placeholder, generator_blinding_factor));
+    secrets.push((
+        value_blinding_factor_placeholder,
+        generator_blinding_factor.clone(),
+    ));
 
     let (vbf, gbf) = secrets
         .iter_mut()
@@ -186,12 +212,12 @@ pub fn compute_adaptive_blinding_factor(
                 set_a.len(),
             )
         },
-        Some(generator_blinding_factor.as_byte_array()),
+        Some(generator_blinding_factor.as_secret_bytes()),
     );
     assert_eq!(1, ret, "failed to compute blinding factor");
 
     secrets
-        .last()
+        .pop()
         .expect("this vector is nonempty (explicit push above)")
         .0
 }
@@ -280,16 +306,16 @@ mod tests {
         pub fn random(value: u64) -> Self {
             Self {
                 value,
-                value_blinding_factor: Tweak::new(&mut rng()),
-                generator_blinding_factor: Tweak::new(&mut rng()),
+                value_blinding_factor: SecretTweak::new(&mut rng()),
+                generator_blinding_factor: SecretTweak::new(&mut rng()),
             }
         }
 
         #[allow(missing_docs)] // test-only
         pub fn commit(&self, tag: Tag) -> PedersenCommitment {
-            let generator = Generator::new_blinded(tag, self.generator_blinding_factor);
+            let generator = Generator::new_blinded(tag, &self.generator_blinding_factor);
 
-            PedersenCommitment::new(self.value, self.value_blinding_factor, generator).unwrap()
+            PedersenCommitment::new(self.value, &self.value_blinding_factor, generator).unwrap()
         }
     }
 
@@ -314,7 +340,7 @@ mod tests {
     fn test_zero_pedersen_commitment() {
         let tag = Tag::random();
         let unblinded_gen = Generator::new_unblinded(tag);
-        let blinded_gen = Generator::new_blinded(tag, Tweak::new(&mut rng()));
+        let blinded_gen = Generator::new_blinded(tag, &SecretTweak::new(&mut rng()));
 
         // zero value with zero blinding factor is the point at infinity
         assert_eq!(
@@ -322,12 +348,12 @@ mod tests {
             Err(Error::InvalidCommitment)
         );
         assert_eq!(
-            PedersenCommitment::new(0, ZERO_TWEAK, blinded_gen),
+            PedersenCommitment::new(0, &SecretTweak::zero(), blinded_gen),
             Err(Error::InvalidCommitment)
         );
 
         // zero value with a nonzero blinding factor is fine
-        PedersenCommitment::new(0, Tweak::new(&mut rng()), blinded_gen).unwrap();
+        PedersenCommitment::new(0, &SecretTweak::new(&mut rng()), blinded_gen).unwrap();
     }
 
     #[test]
@@ -355,11 +381,11 @@ mod tests {
         let secrets_3 = CommitmentSecrets::random(1000);
         let commitment_3 = secrets_3.commit(tag_1);
 
-        let tbf_4 = Tweak::new(&mut rng());
-        let blinded_tag_4 = Generator::new_blinded(tag_2, tbf_4);
+        let tbf_4 = SecretTweak::new(&mut rng());
+        let blinded_tag_4 = Generator::new_blinded(tag_2, &tbf_4);
         let vbf_4 =
-            compute_adaptive_blinding_factor(1000, tbf_4, &[secrets_1, secrets_2], &[secrets_3]);
-        let commitment_4 = PedersenCommitment::new(1000, vbf_4, blinded_tag_4).unwrap();
+            compute_adaptive_blinding_factor(1000, &tbf_4, &[secrets_1, secrets_2], &[secrets_3]);
+        let commitment_4 = PedersenCommitment::new(1000, &vbf_4, blinded_tag_4).unwrap();
 
         let commitment_sums_are_equal = verify_commitments_sum_to_equal(
             &[commitment_1, commitment_2],

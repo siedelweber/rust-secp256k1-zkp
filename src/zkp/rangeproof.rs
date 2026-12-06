@@ -6,7 +6,7 @@ use crate::Error;
 use crate::Generator;
 use crate::PedersenCommitment;
 use crate::Verification;
-use crate::{ffi, Secp256k1, Signing, Tweak};
+use crate::{ffi, Secp256k1, SecretTweak, Signing};
 
 use secp256k1::SecretKey;
 
@@ -74,7 +74,7 @@ impl RangeProof {
         min_value: u64,
         commitment: PedersenCommitment,
         value: u64,
-        commitment_blinding: Tweak,
+        commitment_blinding: &SecretTweak,
         message: &[u8],
         additional_commitment: &[u8],
         sk: &SecretKey,
@@ -188,12 +188,15 @@ impl RangeProof {
         };
 
         if ret == 0 {
+            secp256k1_zkp_sys::non_secure_erase_impl(&mut blinding_factor, [0u8; 32]);
             return Err(Error::InvalidRangeProof);
         }
 
+        let factor = SecretTweak::from_secret_bytes(blinding_factor);
+        secp256k1_zkp_sys::non_secure_erase_impl(&mut blinding_factor, [0u8; 32]);
         let opening = Opening {
             value,
-            blinding_factor: Tweak::from_byte_array(blinding_factor)?,
+            blinding_factor: factor?,
             message: message[..message_length].into(),
         };
 
@@ -261,7 +264,7 @@ pub struct Opening {
     /// The value that the prover originally committed to in the Pedersen commitment.
     pub value: u64,
     /// The blinding factor that was used to create the Pedersen commitment of above value.
-    pub blinding_factor: Tweak,
+    pub blinding_factor: SecretTweak,
     /// The message that was embedded by the prover.
     pub message: Box<[u8]>,
 }
@@ -284,14 +287,14 @@ mod tests {
 
         let sk = SecretKey::new(&mut rng());
         let additional_generator =
-            Generator::new_blinded(tag, commitment_secrets.generator_blinding_factor);
+            Generator::new_blinded(tag, &commitment_secrets.generator_blinding_factor);
 
         let proof = RangeProof::new(
             SECP256K1,
             1,
             commitment,
             value,
-            commitment_secrets.value_blinding_factor,
+            &commitment_secrets.value_blinding_factor,
             message,
             additional_commitment,
             &sk,
@@ -331,14 +334,14 @@ mod tests {
 
         let sk = SecretKey::new(&mut rng());
         let additional_generator =
-            Generator::new_blinded(tag, commitment_secrets.generator_blinding_factor);
+            Generator::new_blinded(tag, &commitment_secrets.generator_blinding_factor);
 
         let proof = RangeProof::new(
             SECP256K1,
             1,
             commitment,
             value,
-            commitment_secrets.value_blinding_factor,
+            &commitment_secrets.value_blinding_factor,
             message,
             additional_commitment,
             &sk,
@@ -360,8 +363,8 @@ mod tests {
 
         assert_eq!(opening.value, commitment_secrets.value);
         assert_eq!(
-            opening.blinding_factor,
-            commitment_secrets.value_blinding_factor
+            opening.blinding_factor.to_secret_bytes(),
+            commitment_secrets.value_blinding_factor.to_secret_bytes()
         );
 
         assert!(opening.message.starts_with(message));

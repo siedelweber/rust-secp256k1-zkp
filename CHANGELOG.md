@@ -2,6 +2,9 @@
 
 - Build against secp256k1 with owned, non-`Copy` secret keys and explicit-context signing.
 - Take the secret key by reference in `RangeProof::new` and `RangeProof::rewind`.
+- Add `SecretTweak`, an owned blinding factor that erases itself when dropped: `from_secret_bytes` (zero is valid), `to_secret_bytes`, `new` under `rand`, `FromStr`, serde under `serde`, `Clone` and a constant `Debug`. It has no `Copy`, `Hash`, ordering, equality or text formatting. `Tweak` stays for public scalars.
+- Take blinding factors as `&SecretTweak` in `Generator::new_blinded`, `PedersenCommitment::new`, `RangeProof::new`, `compute_adaptive_blinding_factor` and `SurjectionProof::new`, whose domain is now `&[(Generator, Tag, SecretTweak)]`. `compute_adaptive_blinding_factor` returns a `SecretTweak`, and `Opening::blinding_factor` is one.
+- `CommitmentSecrets` holds `SecretTweak` factors, implements `Drop` instead of `Copy`, and prints a constant `Debug`.
 
 # 0.11.0 - 2024-07-09
 
