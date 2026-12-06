@@ -490,8 +490,8 @@ mod test_util {
         fn next(&mut self) -> Option<Self::Item> {
             let offs = secp256k1::Scalar::from_be_bytes([50; 32]).unwrap();
 
-            let ret = (self.sk, self.pk);
-            self.sk = self.sk.add_tweak(&offs).expect("will not cancel");
+            let next_sk = self.sk.clone().add_tweak(&offs).expect("will not cancel");
+            let ret = (core::mem::replace(&mut self.sk, next_sk), self.pk);
             self.pk = self.pk.add_exp_tweak(&offs).expect("will not cancel");
             Some(ret)
         }

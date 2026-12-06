@@ -283,7 +283,7 @@ pub mod whitelist_test_util {
         our_idx: usize,
     ) -> Result<WhitelistSignature, crate::Error> {
         let summed_key = key_set.keys_offline[our_idx]
-            .add_tweak(&key_set.whitelist_sk.into())
+            .add_secret_tweak(&key_set.whitelist_sk)
             .unwrap();
 
         WhitelistSignature::new(
@@ -387,7 +387,7 @@ mod tests {
 
         // Key index out of range.
         let summed_key = original_keyset.keys_offline[0]
-            .add_tweak(&original_keyset.whitelist_sk.into())
+            .add_secret_tweak(&original_keyset.whitelist_sk)
             .unwrap();
         assert_eq!(
             Err(Error::CannotCreateWhitelistSignature),
