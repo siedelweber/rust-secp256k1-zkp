@@ -16,6 +16,15 @@ secp256k1_zkp_sys::impl_array_newtype!(Tweak, u8, constants::SECRET_KEY_SIZE);
 #[derive(Clone)]
 pub struct SecretTweak([u8; constants::SECRET_KEY_SIZE]);
 
+/// Compares two byte arrays in constant time to help prevent side channel attacks.
+pub(crate) fn compare_array_eq_const<const N: usize>(a: &[u8; N], b: &[u8; N]) -> bool {
+    let accum = a
+        .iter()
+        .zip(b.iter())
+        .fold(0, |accum, (a, b)| accum | a ^ b);
+    unsafe { core::ptr::read_volatile(&accum) == 0 }
+}
+
 impl SecretTweak {
     pub(crate) fn zero() -> Self {
         Self([0u8; constants::SECRET_KEY_SIZE])
@@ -44,12 +53,13 @@ impl SecretTweak {
         let valid = unsafe {
             ffi::secp256k1_ec_seckey_verify(ffi::secp256k1_context_static, bytes.as_ptr()) != 0
         } || bytes.iter().all(|byte| *byte == 0);
-        if valid {
+        let result = if valid {
             Ok(Self(bytes))
         } else {
-            secp256k1_zkp_sys::non_secure_erase_impl(&mut bytes, [0u8; 32]);
             Err(TweakOutOfBoundsError)
-        }
+        };
+        secp256k1_zkp_sys::non_secure_erase_impl(&mut bytes, [0u8; 32]);
+        result
     }
 
     /// Explicitly exports the blinding factor as secret bytes.
@@ -77,6 +87,16 @@ impl fmt::Debug for SecretTweak {
         f.write_str("SecretTweak(<redacted>)")
     }
 }
+
+impl PartialEq for SecretTweak {
+    /// This implementation is designed to be constant time to help prevent side channel attacks.
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        compare_array_eq_const(self.as_secret_bytes(), other.as_secret_bytes())
+    }
+}
+
+impl Eq for SecretTweak {}
 
 impl ffi::CPtr for SecretTweak {
     type Target = u8;
@@ -498,7 +518,6 @@ mod tests {
     #[test]
     fn secret_tweak_owns_and_erases_its_bytes() {
         requires_drop::<SecretTweak>();
-        requires_drop::<crate::CommitmentSecrets>();
 
         let mut tweak = SecretTweak::from_secret_bytes([7u8; 32]).unwrap();
         tweak.non_secure_erase();
@@ -513,6 +532,8 @@ mod tests {
         assert!(SecretTweak::from_secret_bytes([0xffu8; 32]).is_err());
         assert_eq!(format!("{:?}", zero), format!("{:?}", one));
         assert_eq!(format!("{:?}", zero), "SecretTweak(<redacted>)");
+        assert_eq!(zero, zero.clone());
+        assert_ne!(zero, one);
 
         let parsed: SecretTweak =
             "0101010101010101010101010101010101010101010101010101010101010101"

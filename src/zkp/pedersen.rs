@@ -147,12 +147,6 @@ impl fmt::Debug for CommitmentSecrets {
     }
 }
 
-impl Drop for CommitmentSecrets {
-    fn drop(&mut self) {
-        // Both owned factors erase themselves when their fields drop.
-    }
-}
-
 impl CommitmentSecrets {
     /// Constructor.
     pub fn new(

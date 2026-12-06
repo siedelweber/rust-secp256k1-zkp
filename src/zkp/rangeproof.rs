@@ -189,15 +189,25 @@ impl RangeProof {
 
         if ret == 0 {
             secp256k1_zkp_sys::non_secure_erase_impl(&mut blinding_factor, [0u8; 32]);
+            secp256k1_zkp_sys::non_secure_erase_impl(&mut message, [0u8; 4096]);
             return Err(Error::InvalidRangeProof);
         }
 
         let factor = SecretTweak::from_secret_bytes(blinding_factor);
         secp256k1_zkp_sys::non_secure_erase_impl(&mut blinding_factor, [0u8; 32]);
+        let factor = match factor {
+            Ok(factor) => factor,
+            Err(error) => {
+                secp256k1_zkp_sys::non_secure_erase_impl(&mut message, [0u8; 4096]);
+                return Err(error.into());
+            }
+        };
+        let owned_message = message[..message_length].into();
+        secp256k1_zkp_sys::non_secure_erase_impl(&mut message, [0u8; 4096]);
         let opening = Opening {
             value,
-            blinding_factor: factor?,
-            message: message[..message_length].into(),
+            blinding_factor: factor,
+            message: owned_message,
         };
 
         let range = Range {
@@ -351,6 +361,23 @@ mod tests {
         )
         .unwrap();
 
+        #[cfg(not(secp256k1_fuzz))]
+        {
+            let wrong_sk = sk.clone().negate();
+            assert_eq!(
+                proof
+                    .rewind(
+                        SECP256K1,
+                        commitment,
+                        &wrong_sk,
+                        additional_commitment,
+                        additional_generator,
+                    )
+                    .err(),
+                Some(Error::InvalidRangeProof)
+            );
+        }
+
         let (opening, _range) = proof
             .rewind(
                 SECP256K1,
@@ -363,8 +390,8 @@ mod tests {
 
         assert_eq!(opening.value, commitment_secrets.value);
         assert_eq!(
-            opening.blinding_factor.to_secret_bytes(),
-            commitment_secrets.value_blinding_factor.to_secret_bytes()
+            opening.blinding_factor,
+            commitment_secrets.value_blinding_factor
         );
 
         assert!(opening.message.starts_with(message));
