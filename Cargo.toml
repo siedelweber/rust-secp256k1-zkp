@@ -49,6 +49,6 @@ unexpected_cfgs = { level = "deny", check-cfg = [ "cfg(secp256k1_fuzz)", "cfg(be
 members = ["secp256k1-zkp-sys"]
 
 [patch.crates-io]
-secp256k1 = { git = "https://github.com/siedelweber/rust-secp256k1", rev = "bb5d882fef10d460e39992e5351e5b5095e5b429" }
-secp256k1-sys = { git = "https://github.com/siedelweber/rust-secp256k1", rev = "bb5d882fef10d460e39992e5351e5b5095e5b429" }
+secp256k1 = { git = "https://github.com/siedelweber/rust-secp256k1", rev = "8e970eb7d90277a67349b8e35c472e2c62da0973" }
+secp256k1-sys = { git = "https://github.com/siedelweber/rust-secp256k1", rev = "8e970eb7d90277a67349b8e35c472e2c62da0973" }
 
